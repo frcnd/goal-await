@@ -29,7 +29,8 @@ class UserRuntime(unittest.TestCase):
                 else:self.assertNotEqual(p.returncode,0,p.stdout)
                 return json.loads(p.stdout) if ok else p
             codex=home/'.codex'
-            run(REPO/'tools/install_user.py',['install','--home',home,'--codex-home',codex],projects[0])
+            run(REPO/'tools/install_user.py',['install','--home',home,'--codex-home',codex,
+                                              '--legacy-stop'],projects[0])
             skill=home/'.agents/skills/goal-await';entry=skill/'scripts/goal_entry.py'
             hook=codex/'hooks.json';before=hook.read_bytes()
             first=run(entry,['start','--objective','offline a','--workspace',projects[0]],projects[0])
@@ -65,7 +66,8 @@ class UserRuntime(unittest.TestCase):
                 self.assertIn(name,refused.stderr)
                 local_skill.rmdir()
             self.assertEqual(hook.read_bytes(),before)
-            run(REPO/'tools/install_user.py',['uninstall','--home',home,'--codex-home',codex],projects[0])
+            run(REPO/'tools/install_user.py',['uninstall','--home',home,'--codex-home',codex,
+                                              '--legacy-stop'],projects[0])
 
 
 if __name__=='__main__':

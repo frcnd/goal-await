@@ -1,75 +1,38 @@
-# Goal-await project-level installation
+# Install Goal-await in one project
 
 **English** | [简体中文](PROJECT_INSTALL.zh-CN.md)
 
-Project-level installation enables Goal-await only for a specified project: it writes that project's own Skill, Stop hook, ignore rules, and runtime state. For cross-project use, see the user-level installation in [README](../README.md); if an AI installs or uses Goal-await on a user's behalf, also read the [AI installation and usage guide](AI_GUIDE.md).
+Use this scope to make the Skill available in a particular project. For a shared installation, follow the [user instructions](../README.md#all-projects-for-one-user). If you already have Goal-await or Goal-lite, read [Legacy installations](#legacy-installations) first.
 
-For official interface background, see [Skill paths](https://learn.chatgpt.com/docs/build-skills) and [hooks and trust](https://learn.chatgpt.com/docs/hooks).
+## Install and check
 
-## Prerequisites and environment
-
-- Use a source directory containing this project's [installer](../install.py) and `skill/goal-await/`. The Skill is copied to the target project during installation and does not depend on the download directory afterward.
-- Use Python 3.11+; prepare an existing **target project directory** with an accurate path, and confirm that the project is writable.
-- Use a local Codex desktop environment that is signed in and can load Skills, native Stop, and same-chat heartbeat. The current validation scope is Windows; other platforms have not been validated.
-- Windows generates a PowerShell Stop command by default. When the actual host is CMD, add `--hook-shell cmd` to both `plan` and `install`; do not use offline results from another shell to infer that it will work.
-- If the project already has `.gitignore` and `.codex/hooks.json`, they must be UTF-8 (BOM allowed); the hook file must also be valid JSON. If the encoding or structure does not match, preserve the original files and verify them first.
-- Keep only one Goal-await installation per project. Project-level and user-level hooks stack; do not enable identically named Skills at the same time.
-
-## Preview, install, and inspect
-
-Run these commands from the Goal-await source directory; replace `python` with the actual Python 3.11+ executable:
+Use Python 3.11+ and keep the source directory available for upgrades or removal. Run the following from the directory containing `install.py`. Replace `PATH` with your existing project directory, quoting it if it contains spaces.
 
 ```powershell
-python install.py plan --project "C:\work\my-project"
-python install.py install --project "C:\work\my-project"
-python install.py inspect --project "C:\work\my-project"
+python install.py plan --project PATH
 ```
 
-`plan` shows the target paths, data directory, and exact Stop definition that will be written, without writing files; verify the Python path in the command. Review the plan before running `install`. `inspect` currently returns the same plan information and cannot replace a successful installation receipt or an actual hook check. See below for backup locations.
-
-If the target project already has `.agents/skills/goal-await` or an installation record from this installer that has not been uninstalled, the installer refuses to overwrite it. Preserve a copy and state, verify the source, then use the corresponding installer to uninstall; do not directly delete copies of unknown origin.
-
-To change the installation scope, stop the old goals and complete uninstallation first, then install the new scope. For nested projects, also check for existing Skills and hooks in parent directories to avoid enabling duplicates.
-
-## Trust the exact Stop
-
-A successful installation does not mean Stop is trusted. In a Codex session for the project, use `/hooks` to view the Goal-await Stop sourced from the project `.codex/hooks.json`, verify that the command exactly matches `handler.command` in the `plan` output, and trust only that definition. Do not skip trust because the Skill has loaded, and do not trust other hooks in bulk.
-
-The optional [project trust helper](../tools/trust.py) applies only to project-level installations. By default, it displays the exact key, hash, status, and enablement state read-only; after verifying, add `--apply`:
+Review the target and mode. The default `host-wait` mode installs `SKILL.md` and `agents/openai.yaml` under `.agents/skills/goal-await/` in the project. It stores the installation record and file hashes in `.goal-await/install.json`. It leaves hook, trust and Git settings alone. Keep local installation records out of commits.
 
 ```powershell
-python tools/trust.py --project "C:\work\my-project" --codex "C:\path\to\codex.exe"
-python tools/trust.py --project "C:\work\my-project" --codex "C:\path\to\codex.exe" --apply
+python install.py install --project PATH
+python install.py inspect --project PATH
 ```
 
-This helper works through Codex App Server's hook catalog and configuration interfaces. It does not start a model run or task chat, copy login credentials, or disable trust for all hooks. It writes the key/hash for only this definition and backs up the user's `config.toml` outside the project. It does not apply to user-level installations; stop and use the host interface if the host interfaces differ, the project is untrusted, or concurrent configuration changes are detected.
+Check `installed: true`, `ownership_ok: true` and `hook_required: false`. Open a new chat or reload the Skill. Start a native `/goal` with a task and its acceptance criteria.
 
-## Reload
-
-After trusting, start a new conversation or let the original conversation normally reload its configuration while idle. The fact that files were written, a Skill is visible, or an auxiliary process reloaded does not mean the current desktop session has loaded Stop. Do not archive or restart other working conversations. You can then enter `$goal-await start: ...` in the project.
-
-## Write locations and backups
-
-| Location | Contents |
-|---|---|
-| `.agents/skills/goal-await/` | Self-contained Skill, scripts, and installation metadata |
-| `.codex/hooks.json` | Merged Stop definition, preserving other hooks |
-| `.gitignore` | Appends `.goal-await/` and `.agents/skills/goal-await/` only when absent |
-| `.goal-await/` | Bindings for the current conversation, goal state, events, and installation records |
-| `~/.codex/backups/goal-await/` | Default timestamped backup outside the project; use `--backup-root` to choose another location outside the project |
-
-The installer first runs preflight checks on existing hooks, `.gitignore`, and installation records, and backs them up before writing. If it fails partway through, it rolls back the content it can identify. The backup root cannot be inside the target project. Installation copies only files from this package; it does not write Codex login, model, provider, or task outputs. The optional trust helper has its own backup directory for user configuration.
-
-## Updates and uninstallation
-
-Before updating or uninstalling, complete or pause all related goals and confirm through the native interface that the timers have stopped. Then run:
+## Remove the default installation
 
 ```powershell
-python install.py uninstall --project "C:\work\my-project" --timers-paused
+python install.py uninstall --project PATH
 ```
 
-Omit `--timers-paused` only when there really are no native tasks waiting to be stopped. The uninstaller refuses to proceed while a `RUNNING` or `WAITING` goal remains, the Skill has been modified, or the record does not match the exact hook. On success, it removes only the unmodified Skill from this installation and this one Stop, preserving state, old trust entries, and task files; an old trust entry will not run without a corresponding hook.
+If the installer reports changed files or a mismatch, preserve the edits and inspect the installation before trying again. A running external job has its own lifecycle. Keep its ID and results location if you need to resume tracking.
 
-To update, uninstall first, then run `plan` and `install` from the new source version, verify the exact Stop again, and reload. Incomplete goals are not restarted automatically. If someone else has changed `.gitignore` since installation, do not overwrite it with the entire old backup; verify and remove only the two lines appended by this installation.
+## Legacy installations
 
-For the current supported scope and limitations, see [README](../README.md).
+Finish or pause existing goals and check that their native timers have stopped. Uninstall using the version and scope that created the installation. If that installer requires `--timers-paused`, confirm the timer state first. Retain old records and backups for reference. Install the new Skill after the old Stop installation has been removed.
+
+For explicit compatibility use only, add `--legacy-stop` to the current installer for every operation, starting with `python install.py plan --project PATH --legacy-stop`. This selects the old local state, fixed Stop hook and heartbeat workflow. Review the exact hook before granting trust. Availability of scheduled operations depends on the host. To remove this mode, use `python install.py uninstall --project PATH --legacy-stop` with the appropriate timer confirmation.
+
+See the [AI guide](AI_GUIDE.md) and [version history](../CHANGELOG.md).

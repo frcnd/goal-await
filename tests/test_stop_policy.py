@@ -26,7 +26,8 @@ class StopPolicy(unittest.TestCase):
         self.home.mkdir()
         self.codex = self.home/'.codex'
         self.env = dict(os.environ,CODEX_THREAD_ID=CHAT,CODEX_HOME=str(self.codex),PYTHONDONTWRITEBYTECODE='1')
-        self.run_cli(REPO/'tools/install_user.py','install','--home',self.home,'--codex-home',self.codex)
+        self.run_cli(REPO/'tools/install_user.py','install','--home',self.home,'--codex-home',self.codex,
+                     '--legacy-stop')
         self.scripts = self.home/'.agents/skills/goal-await/scripts'
         self.transcript = self.codex/'sessions/2026/11/07'/f'rollout-stop-{CHAT}.jsonl'
         self.transcript.parent.mkdir(parents=True)

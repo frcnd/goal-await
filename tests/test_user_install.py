@@ -50,8 +50,8 @@ class UserInstall(unittest.TestCase):
                        if line.lstrip().startswith('{'))
         return json.loads(payload)
 
-    def install(self):
-        return self.run_cli('install', '--hook-shell', 'cmd')
+    def legacy_install(self):
+        return self.run_cli('install', '--hook-shell', 'cmd', '--legacy-stop')
 
     @staticmethod
     def snapshot(root):
@@ -64,35 +64,47 @@ class UserInstall(unittest.TestCase):
 
     def test_plan_is_explicit_and_does_not_mutate_home(self):
         before = self.snapshot(self.home)
-        plan = self.run_cli('plan', '--hook-shell', 'cmd')
+        plan = self.run_cli('plan')
         self.assertEqual(self.snapshot(self.home), before)
         self.assertEqual(plan['scope'], 'user')
+        self.assertEqual(plan['install_mode'], 'host-wait')
         self.assertEqual(plan['skill'], str(self.skill.resolve()))
-        self.assertEqual(plan['hook_file'], str(self.hook.resolve()))
         self.assertEqual(plan['data_directory'], str((self.codex / 'goal-await').resolve()))
-        self.assertEqual(plan['backup_root'], str((self.codex / 'backups/goal-await-user').resolve()))
-        self.assertIn(str(self.skill / 'scripts/goal_await_stop.py'), plan['handler']['command'])
-        self.assertIn('--bindings', plan['handler']['command'])
+        self.assertEqual(plan['files'], ['SKILL.md', 'agents/openai.yaml'])
+        self.assertIsNone(plan['hook_file'])
+        self.assertIsNone(plan['handler'])
+        self.assertFalse(plan['modifies_hooks'])
+        self.assertFalse(plan['writes_git_config'])
+        self.assertFalse(plan['writes_trust'])
+        self.assertFalse(plan['changes_timers'])
         self.assertEqual(plan['side_effects'], 'none')
-        self.assertFalse(plan['writes_config_toml_or_trust'])
         self.assertIn('trust', plan)
         self.assertFalse(self.codex.exists())
+
+    def test_legacy_plan_exposes_stop_definition_without_mutating_home(self):
+        before = self.snapshot(self.home)
+        plan = self.run_cli('plan', '--hook-shell', 'cmd', '--legacy-stop')
+        self.assertEqual(self.snapshot(self.home), before)
+        self.assertEqual(plan['install_mode'], 'legacy-stop')
+        self.assertIn(str(self.skill / 'scripts/goal_await_stop.py'), plan['handler']['command'])
+        self.assertIn('--bindings', plan['handler']['command'])
+        self.assertTrue(plan['modifies_hooks'])
 
     def test_legacy_install_is_rejected_without_mutating_home(self):
         legacy = self.home / '.agents/skills/goal-lite'
         legacy.mkdir(parents=True)
         before = self.snapshot(self.home)
-        self.assertIn('goal-lite', self.run_cli('install', ok=False)['error'])
+        self.assertIn('goal-lite', self.run_cli('install', '--legacy-stop', ok=False)['error'])
         self.assertEqual(self.snapshot(self.home), before)
         legacy.rmdir()
         record = self.codex / 'goal-lite/install.json'
         record.parent.mkdir(parents=True)
         record.write_text(json.dumps({'uninstalled': False}), encoding='utf-8')
         before = self.snapshot(self.home)
-        self.assertIn('goal-lite', self.run_cli('install', ok=False)['error'])
+        self.assertIn('goal-lite', self.run_cli('install', '--legacy-stop', ok=False)['error'])
         self.assertEqual(self.snapshot(self.home), before)
         record.write_text(json.dumps({'uninstalled': True}), encoding='utf-8')
-        self.install()
+        self.legacy_install()
         self.assertEqual(json.loads(record.read_text(encoding='utf-8')), {'uninstalled': True})
 
     def test_install_coexists_and_uninstall_preserves_hooks_and_state(self):
@@ -107,7 +119,7 @@ class UserInstall(unittest.TestCase):
         original_bytes = json.dumps(original, indent=2).encode('utf-8')
         self.hook.write_bytes(original_bytes)
 
-        installed = self.install()
+        installed = self.legacy_install()
         record = json.loads(self.record.read_text(encoding='utf-8'))
         self.assertEqual(record['scope'], 'user')
         self.assertEqual(record['skill'], str(self.skill.resolve()))
@@ -141,12 +153,12 @@ class UserInstall(unittest.TestCase):
         state_bytes = state_path.read_bytes()
         hook_before_refusal = self.hook.read_bytes()
 
-        refused = self.run_cli('uninstall', ok=False)
+        refused = self.run_cli('uninstall', '--legacy-stop', ok=False)
         self.assertIn('--timers-paused', refused['error'])
         self.assertEqual(self.hook.read_bytes(), hook_before_refusal)
         self.assertTrue(self.skill.exists())
 
-        result = self.run_cli('uninstall', '--timers-paused')
+        result = self.run_cli('uninstall', '--timers-paused', '--legacy-stop')
         self.assertTrue(result['uninstalled'])
         final = json.loads(self.hook.read_text(encoding='utf-8'))
         self.assertEqual(final['unrelated'], {'keep': True})
@@ -161,28 +173,28 @@ class UserInstall(unittest.TestCase):
         self.assertFalse((self.codex / 'config.toml').exists())
 
     def test_uninstall_refuses_edited_installed_files(self):
-        self.install()
+        self.legacy_install()
         hook_before = self.hook.read_bytes()
-        refused_reinstall = self.run_cli('install', '--hook-shell', 'cmd', ok=False)
-        self.assertIn('Existing Skill', refused_reinstall['error'])
+        refused_reinstall = self.run_cli('install', '--hook-shell', 'cmd', '--legacy-stop', ok=False)
+        self.assertIn('existing user installation', refused_reinstall['error'])
         self.assertEqual(self.hook.read_bytes(), hook_before)
         target = self.skill / 'SKILL.md'
         target.write_text(target.read_text(encoding='utf-8') + '\n# user edit\n', encoding='utf-8')
         before_edit = target.read_bytes()
-        refused = self.run_cli('uninstall', ok=False)
+        refused = self.run_cli('uninstall', '--legacy-stop', ok=False)
         self.assertIn('changed', refused['error'])
         self.assertEqual(self.hook.read_bytes(), hook_before)
         self.assertTrue(self.skill.exists())
         self.assertEqual(target.read_bytes(), before_edit)
-        inspected = self.run_cli('inspect')
+        inspected = self.run_cli('inspect', '--legacy-stop')
         self.assertFalse(inspected['ownership_ok'])
         self.assertIn('modified', inspected['ownership_differences'])
 
     def test_uninstall_removes_newly_created_empty_hook(self):
         self.assertFalse(self.hook.exists())
-        self.install()
+        self.legacy_install()
         self.assertTrue(self.hook.exists())
-        result = self.run_cli('uninstall')
+        result = self.run_cli('uninstall', '--legacy-stop')
         self.assertTrue(result['uninstalled'])
         self.assertFalse(self.hook.exists())
         self.assertFalse(self.skill.exists())
@@ -199,7 +211,7 @@ class UserInstall(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 module.install(self.home, self.codex, python=Path(sys.executable),
                                backup_root=self.codex / 'backups/goal-await-user',
-                               hook_shell='cmd')
+                               hook_shell='cmd', legacy_stop=True)
         self.assertEqual(self.hook.read_bytes(), before)
         self.assertFalse(self.skill.exists())
         self.assertFalse(self.record.exists())

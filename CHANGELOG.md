@@ -2,6 +2,15 @@
 
 **English** | [简体中文](CHANGELOG.zh-CN.md)
 
+## 0.5.0-preview - 2026-11-26
+
+- Use the native `/goal` lifecycle. The current chat retains the original job ID, waits with a host command or read-only status loop, then verifies the exit status and requested results.
+- Both installers now default to the Skill and its metadata. Existing legacy installations retain their original ownership checks. Select `--legacy-stop` explicitly to use the previous Stop and heartbeat workflow.
+- Two CPU trials exposed progress checks in the chat and repeated model calls at the end of short outer waits. The Skill now keeps routine checks in the host and sizes the outer wait for the next decision.
+- On November 27, an ordinary `/goal` request ran a 93-minute, 32-second single-GPU training job in an isolated worktree. One 97-minute, 30-second wait returned about 40 seconds after the job ended. There were no intervening model calls. The chat verified the artifacts, completed its native Goal, and delivered the result.
+
+To migrate an existing installation, use its original installer to uninstall it after checking that legacy goals and timers are finished or paused. Install the new version at the same scope and run `inspect`. Paused legacy runs remain available as historical records.
+
 ## 0.4.0-preview - 2026-11-14
 
 - Require `wait --progress-evidence` to record work already started or explicitly accepted, or an independently occurring event. The field records a declaration; the agent must still verify the facts.

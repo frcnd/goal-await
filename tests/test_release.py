@@ -34,7 +34,7 @@ class Release(unittest.TestCase):
 
     def setup_skill(self):
         return self.run_py(REPO/'install.py','install','--project',self.project,
-                           '--backup-root',self.backups,'--hook-shell','cmd')
+                           '--backup-root',self.backups,'--hook-shell','cmd','--legacy-stop')
 
     def entry(self,action,*args):
         return self.run_py(self.skill/'scripts/goal_entry.py',action,*args)
@@ -44,15 +44,27 @@ class Release(unittest.TestCase):
 
     def test_plan_does_not_change_project(self):
         plan=self.run_py(REPO/'install.py','plan','--project',self.project)
+        self.assertEqual(plan['install_mode'],'host-wait')
+        self.assertEqual(plan['files'],['SKILL.md','agents/openai.yaml'])
+        self.assertIsNone(plan['handler'])
+        self.assertFalse(plan['modifies_hooks'])
+        self.assertFalse(plan['writes_git_config'])
+        self.assertFalse(plan['writes_trust'])
+        self.assertFalse(plan['changes_timers'])
         self.assertFalse(plan['modifies_user_config'])
-        if os.name=='nt':self.assertTrue(plan['handler']['command'].startswith('& '))
         self.assertEqual(list(self.project.iterdir()),[])
+
+    @unittest.skipUnless(os.name=='nt','Windows PowerShell definition only')
+    def test_legacy_plan_exposes_the_stop_handler(self):
+        plan=self.run_py(REPO/'install.py','plan','--project',self.project,'--legacy-stop')
+        self.assertEqual(plan['install_mode'],'legacy-stop')
+        self.assertTrue(plan['handler']['command'].startswith('& '))
 
     def test_legacy_install_requires_uninstall_before_renamed_install(self):
         legacy=self.project/'.agents/skills/goal-lite'
         legacy.mkdir(parents=True)
         refused=self.run_py(REPO/'install.py','install','--project',self.project,
-                            '--backup-root',self.backups,ok=False)
+                            '--backup-root',self.backups,'--legacy-stop',ok=False)
         self.assertIn('goal-lite',refused.stderr)
         self.assertFalse(self.skill.exists())
         self.assertFalse(self.backups.exists())
@@ -61,7 +73,7 @@ class Release(unittest.TestCase):
         record.parent.mkdir()
         record.write_text(json.dumps({'uninstalled':False}),encoding='utf-8')
         self.run_py(REPO/'install.py','install','--project',self.project,
-                    '--backup-root',self.backups,ok=False)
+                    '--backup-root',self.backups,'--legacy-stop',ok=False)
         self.assertFalse((self.project/'.codex/hooks.json').exists())
         record.write_text(json.dumps({'uninstalled':True}),encoding='utf-8')
         before=record.read_bytes()
@@ -73,7 +85,7 @@ class Release(unittest.TestCase):
         pwsh=shutil.which('pwsh')
         if pwsh is None:self.skipTest('pwsh is not installed')
         self.run_py(REPO/'install.py','install','--project',self.project,
-                    '--backup-root',self.backups,'--hook-shell','powershell')
+                    '--backup-root',self.backups,'--hook-shell','powershell','--legacy-stop')
         handler=json.loads((self.project/'.codex/hooks.json').read_text(encoding='utf-8'))['hooks']['Stop'][0]['hooks'][0]['command']
         self.assertTrue(handler.startswith('& '))
         p=subprocess.run([pwsh,'-NoLogo','-NoProfile','-NonInteractive','-Command',handler+' --help'],
@@ -85,7 +97,7 @@ class Release(unittest.TestCase):
     def test_non_utf8_ignore_is_rejected_before_install(self):
         original='original-rule/\n'.encode('utf-16')
         (self.project/'.gitignore').write_bytes(original)
-        self.run_py(REPO/'install.py','install','--project',self.project,'--backup-root',self.backups,ok=False)
+        self.run_py(REPO/'install.py','install','--project',self.project,'--backup-root',self.backups,'--legacy-stop',ok=False)
         self.assertFalse(self.skill.exists())
         self.assertFalse((self.project/'.codex/hooks.json').exists())
         self.assertEqual((self.project/'.gitignore').read_bytes(),original)
@@ -94,7 +106,8 @@ class Release(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('release_installer',REPO/'install.py')
         installer=importlib.util.module_from_spec(spec);spec.loader.exec_module(installer)
         with patch.object(installer,'change',side_effect=OSError('simulated config lock')):
-            with self.assertRaises(RuntimeError):installer.install(self.project,Path(sys.executable),self.backups)
+            with self.assertRaises(RuntimeError):
+                installer.install(self.project,Path(sys.executable),self.backups,legacy_stop=True)
         self.assertFalse(self.skill.exists())
         self.assertFalse((self.project/'.codex/hooks.json').exists())
         self.setup_skill()  # Failed copy/commit must not lock out a later install.
@@ -158,7 +171,7 @@ class Release(unittest.TestCase):
         data=json.loads((cfg/'hooks.json').read_text())
         data['hooks']['Stop'].append({'hooks':[{'type':'command','command':'echo later-user-hook'}]})
         (cfg/'hooks.json').write_text(json.dumps(data),encoding='utf-8')
-        self.run_py(REPO/'install.py','uninstall','--project',self.project)
+        self.run_py(REPO/'install.py','uninstall','--project',self.project,'--legacy-stop')
         final=json.loads((cfg/'hooks.json').read_text())
         self.assertEqual(final['hooks']['PreToolUse'],existing['hooks']['PreToolUse'])
         self.assertEqual(final['hooks']['Stop'][0]['hooks'][0]['command'],'echo later-user-hook')
@@ -170,7 +183,8 @@ class Release(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('release_installer',REPO/'install.py')
         installer=importlib.util.module_from_spec(spec);spec.loader.exec_module(installer)
         with patch.object(installer,'change',side_effect=OSError('simulated config lock')):
-            with self.assertRaises(RuntimeError):installer.uninstall(self.project)
+            with self.assertRaises(RuntimeError):
+                installer.uninstall(self.project,legacy_stop=True)
         self.assertTrue(self.skill.exists())
         self.assertEqual((cfg/'hooks.json').read_bytes(),snapshot)
 
@@ -179,7 +193,7 @@ class Release(unittest.TestCase):
         hook=(self.project/'.codex/hooks.json').read_bytes()
         self.run_py(REPO/'install.py','install','--project',self.project,'--backup-root',self.backups,ok=False)
         file=self.skill/'scripts/goal_entry.py';file.write_text(file.read_text()+'\n# user edit\n',encoding='utf-8')
-        self.run_py(REPO/'install.py','uninstall','--project',self.project,ok=False)
+        self.run_py(REPO/'install.py','uninstall','--project',self.project,'--legacy-stop',ok=False)
         self.assertEqual((self.project/'.codex/hooks.json').read_bytes(),hook)
         self.assertIn('# user edit',file.read_text())
 

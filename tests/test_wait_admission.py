@@ -32,7 +32,7 @@ class WaitAdmission(unittest.TestCase):
         self.env = dict(os.environ, CODEX_THREAD_ID=CHAT, CODEX_HOME=str(self.codex),
                         PYTHONDONTWRITEBYTECODE='1', PYTHONUTF8='1')
         self.call(REPO / 'tools/install_user.py', 'install', '--home', self.home,
-                  '--codex-home', self.codex)
+                  '--codex-home', self.codex, '--legacy-stop')
         self.entry_script = self.home / '.agents/skills/goal-await/scripts/goal_entry.py'
         self.core_script = self.entry_script.with_name('goal_await.py')
 

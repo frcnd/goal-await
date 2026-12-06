@@ -30,7 +30,7 @@ class FailureRecovery(unittest.TestCase):
         self.env = dict(os.environ, CODEX_THREAD_ID=CHAT, CODEX_HOME=str(self.codex),
                         PYTHONDONTWRITEBYTECODE='1')
         self.call(REPO / 'tools/install_user.py', 'install', '--home', self.home,
-                  '--codex-home', self.codex)
+                  '--codex-home', self.codex, '--legacy-stop')
         self.entry = self.home / '.agents/skills/goal-await/scripts/goal_entry.py'
         self.core = self.entry.with_name('goal_await.py')
         self.transcript = self.codex / 'sessions/2026/11/07' / ('rollout-fixture-' + CHAT + '.jsonl')

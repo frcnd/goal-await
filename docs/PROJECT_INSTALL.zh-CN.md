@@ -2,74 +2,99 @@
 
 [English](PROJECT_INSTALL.md) | **简体中文**
 
-项目级安装只为指定项目启用 Goal-await：它会写入该项目自己的 Skill、Stop hook、忽略规则和运行状态。跨项目共用请使用 [README](../README.zh-CN.md) 中的用户级安装；AI 代用户执行安装或使用时，另读 [AI 安装与使用指南](AI_GUIDE.zh-CN.md)。
+项目级安装只在指定项目中启用 Goal-await。默认模式使用 Codex 原生 Goal 和宿主等待，安装器写入 Skill 元数据和安装记录，不登记固定 Stop hook、heartbeat 或 automation。
 
-官方接口背景见 [Skill 路径](https://learn.chatgpt.com/docs/build-skills)和 [hooks 与信任](https://learn.chatgpt.com/docs/hooks)。
+多个项目共用一份 Skill 时，按 [README 的用户级安装说明](../README.zh-CN.md#用户级安装) 操作。AI 代用户操作时另读 [AI 安装与使用指南](AI_GUIDE.zh-CN.md)。
 
-## 前置与环境
+## 前置条件
 
-- 使用包含本项目[安装器](../install.py)和 `skill/goal-await/` 的源码目录。Skill 在安装时复制到目标项目，之后不依赖下载目录。
-- 使用 Python 3.11+，准备一个已存在且路径准确的**目标项目目录**，并确认该项目可写。
-- 使用已登录、能加载 Skill、原生 Stop 和 same-chat heartbeat 的本地 Codex 桌面环境。目前验证范围为 Windows；其他平台尚未验证。
-- Windows 默认生成 PowerShell Stop 命令。实际宿主是 CMD 时，`plan` 与 `install` 都加 `--hook-shell cmd`；不要用另一种 shell 的离线结果推断可用。
-- 项目的 `.gitignore` 和 `.codex/hooks.json` 若已存在，须为 UTF-8（可带 BOM）；hook 文件还须为有效 JSON。编码或结构不符时先保留原文件并核对。
-- 一个项目只保留一种 Goal-await 安装。项目级和用户级 hook 会叠加，不要同时启用同名 Skill。
+- 使用包含当前安装器、`VERSION` 和 `skill/goal-await/` 的源码目录。
+- 使用 Python 3.11+。安装器只依赖 Python 标准库。
+- 准备一个已存在、路径准确且可写的目标项目目录。
+- 使用支持原生 Goal 的 Codex 环境。默认运行时还需要宿主能保持当前 turn，等待命令、会话句柄或其他可中断的等待窗口。
+- 当前版本为 `0.5.0-preview`，默认路径已完成普通 `/goal` 的真实运行验收。
 
-## 预览、安装与检查
+## 预览、安装、检查
 
-在 Goal-await 源码目录中运行；把 `python` 换成实际 Python 3.11+ 可执行文件：
-
-```powershell
-python install.py plan --project "C:\work\my-project"
-python install.py install --project "C:\work\my-project"
-python install.py inspect --project "C:\work\my-project"
-```
-
-`plan` 展示目标路径、数据目录和将写入的准确 Stop 定义，不写文件；Python 路径可在命令中核对。核对计划后再执行 `install`。`inspect` 当前返回同样的计划信息，不能替代安装成功回执或实际 hook 检查。备份位置见下方说明。
-
-目标项目已有 `.agents/skills/goal-await` 或尚未卸载的本安装记录时，安装器会拒绝覆盖。先保留副本和状态，核对来源，再使用对应安装器卸载；来源不明的副本不要直接删除。
-
-需要切换安装范围时，先停止旧目标、完成卸载，再安装新范围。嵌套项目还应检查父目录中已有的 Skill 和 hook，避免重复启用。
-
-## 准确信任 Stop
-
-安装成功不等于 Stop 已获信任。在该项目的 Codex 会话中用 `/hooks` 查看来源为项目 `.codex/hooks.json` 的 Goal-await Stop，核对命令与 `plan` 输出的 `handler.command` 完全一致，只信任这一条定义。不要因 Skill 已加载而跳过信任，也不要批量信任其他 hook。
-
-可选的[项目信任辅助](../tools/trust.py)仅适用于项目级安装。默认命令先只读显示准确 key、hash、状态和启用情况；确认后加 `--apply`：
+在 Goal-await 源码目录预览；将 `python` 换成实际 Python 可执行文件，将 `PATH` 换为准确的项目路径：
 
 ```powershell
-python tools/trust.py --project "C:\work\my-project" --codex "C:\path\to\codex.exe"
-python tools/trust.py --project "C:\work\my-project" --codex "C:\path\to\codex.exe" --apply
+python install.py plan --project PATH
 ```
 
-该辅助通过 Codex App Server 的 hook 目录和配置接口工作，不启动模型或业务对话，不复制登录凭据，也不关闭全部 hook 的信任。它只写这一条定义的 key/hash，并在项目外备份用户 `config.toml`。它不适用于用户级安装；host 接口不同、项目未受信任或发现并发配置变化时应停止，改走宿主界面。
+`plan` 是只读预览，显示安装模式、目标路径、Skill 来源、安装记录以及将写入的文件。核对 JSON 后再安装：
 
-## 重载
+```powershell
+python install.py install --project PATH
+```
 
-信任后新建对话，或让原对话在空闲时正常重载配置。文件已写入、Skill 已显示或辅助进程已 reload，都不等于当前桌面会话已加载 Stop。不要归档或重启其他正在工作的对话。之后可在项目中输入 `$goal-await 开始：……`。
+`install` 在默认模式下不写 `.codex/hooks.json`，不创建 Stop/automation，也不要求 hook 信任。安装完成后新建对话或正常重新加载当前对话，让 Skill 被发现。
 
-## 写入位置与备份
+需要检查状态时运行：
+
+```powershell
+python install.py inspect --project PATH
+```
+
+`inspect` 读取安装记录并检查本安装的文件归属。返回路径与状态以实际 JSON 为准。
+
+## 写入位置
+
+默认安装包括：
 
 | 位置 | 内容 |
 |---|---|
-| `.agents/skills/goal-await/` | 自包含的 Skill、脚本和安装元数据 |
-| `.codex/hooks.json` | 合并后的 Stop 定义，保留其他 hook |
-| `.gitignore` | 仅在缺少时追加 `.goal-await/` 和 `.agents/skills/goal-await/` |
-| `.goal-await/` | 当前对话绑定、目标状态、事件和安装记录 |
-| `~/.codex/backups/goal-await/` | 默认的项目外时间戳备份；可用 `--backup-root` 改到项目外 |
+| `.agents/skills/goal-await/` | 本项目的 Skill 元数据 |
+| `.goal-await/install.json` | 安装记录与文件摘要 |
 
-安装器先预检并备份现有 hook、`.gitignore` 和已有安装记录，再写入；中途失败会回滚可识别的内容。备份根不能位于目标项目内。安装只复制本包文件，不写 Codex 登录、模型、provider 或业务产物。可选信任辅助另有自己的用户配置备份目录。
+具体路径和差异以 `plan` 返回为准。默认安装不修改 hook、用户配置或定时任务，因此不产生这些配置备份。安装器不写登录文件、模型、provider 或业务产物，也不改变 Codex 程序。
 
-## 更新与卸载
+默认安装不需要信任任何 hook。若计划中出现待信任的 Stop，先确认安装模式是否就是用户要求的 `--legacy-stop`。
 
-更新或卸载前，完成或暂停所有相关目标，并通过原生界面确认定时任务已经停止。然后运行：
+## 现有安装与升级
+
+目标项目已有 Goal-await、Goal-lite、固定 Stop 或旧 heartbeat 时，先完成或暂停旧目标、保留必要产物，并停止相关定时任务。使用当时创建该安装的版本和对应安装器卸载，不要先删除 Skill 或手改 hook 来绕过归属检查。确认旧安装已移除后，再执行当前版本的 `plan` 和 `install`，重新加载后用普通 `/goal` 请求开始。
+
+旧目标记录和配置备份可以留作核对，但不能继续作为活动状态参与新安装。旧版卸载若要求额外确认，以当时安装器的文档和输出为准。
+
+## 显式旧版模式
+
+`--legacy-stop` 用于用户明确要求保留旧固定 Stop/heartbeat 路径的场景。先预览：
 
 ```powershell
-python install.py uninstall --project "C:\work\my-project" --timers-paused
+python install.py plan --project PATH --legacy-stop
 ```
 
-仅当确实没有待停止的原生任务时才省略 `--timers-paused`。卸载器会在仍有 `RUNNING`/`WAITING` 目标、Skill 被修改、或记录与准确 hook 不匹配时拒绝操作。成功时只删除未被改动的本安装 Skill 和这一条 Stop，保留状态、旧信任项与业务文件；旧信任项没有对应 hook 就不会执行。
+核对旧 hook、状态目录和备份位置后，再安装：
 
-更新时先卸载，再从新版本源码执行 `plan`、`install`，重新核对准确 Stop 并重载。未完成目标不会自动重启。若 `.gitignore` 在安装后被他人改过，不要用整份旧备份覆盖它，只核对并移除本安装追加的两行。
+```powershell
+python install.py install --project PATH --legacy-stop
+```
 
-当前支持范围和使用限制见 [README](../README.zh-CN.md)。
+该模式会恢复旧版的 Stop hook、heartbeat/automation、hook 信任要求、本地目标状态和相应备份。它不是默认模式，也不由“继续执行”“等待结果”等普通措辞自动选择。
+
+旧版计划中的 Stop 必须逐字核对后再信任。只在用户明确选择该兼容路径时使用，不要与默认模式同时安装。检查旧版状态可在同一命令后加上 `--legacy-stop`；卸载时也须保留这个标志。
+
+## 卸载
+
+默认安装可直接使用：
+
+```powershell
+python install.py uninstall --project PATH
+```
+
+卸载只处理归属明确且未被修改的安装文件，保留业务产物和其他 Skill/hook。若记录显示仍在运行或等待，或属于旧 Stop 路径，先处理作业和原生定时任务，再按安装器要求卸载。
+
+若卸载显式旧版模式，使用对应命令：
+
+```powershell
+python install.py uninstall --project PATH --legacy-stop
+```
+
+文件被修改、所有权记录不匹配或发现并发变化时，安装器会停止。保留现场，依据备份和记录核对后处理，不要用整份旧备份覆盖较新的项目配置。
+
+## 相关文档
+
+- [README](../README.zh-CN.md)
+- [AI 安装与使用指南](AI_GUIDE.zh-CN.md)
+- [中文版本记录](../CHANGELOG.zh-CN.md#050-preview---2026-11-26)

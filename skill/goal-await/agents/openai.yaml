@@ -1,4 +1,4 @@
 interface:
   display_name: "Goal-await"
-  short_description: "在当前对话推进目标，安排定时等待，支持手动暂停、恢复和验收完成"
-  default_prompt: "使用 $goal-await 执行我的完整目标，遇到等待时安排检查，通过验收后完成。"
+  short_description: "在原生 Goal 中等待长作业并核验产物"
+  default_prompt: "用 $goal-await 跟进当前目标的长作业，取得结果并完成验收。"
